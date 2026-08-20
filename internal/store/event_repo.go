@@ -62,8 +62,8 @@ func (r *EventRepository) SetFirstDeliveryID(id, deliveryID int64) error {
 // UpdateToValidated marks a failed event as validated after successful replay.
 func (r *EventRepository) UpdateToValidated(id int64, normalized string) error {
 	_, err := r.db.Exec(`UPDATE events SET status=?, normalized_payload=?,
-		signature_valid=1, error_code='', error_message='' WHERE id=?`,
-		model.StatusValidated, normalized, id)
+		signature_valid=1, error_code='', error_message='' WHERE id=? AND status=?`,
+		model.StatusValidated, normalized, id, model.StatusFailed)
 	return err
 }
 

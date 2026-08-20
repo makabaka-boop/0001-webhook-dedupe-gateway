@@ -99,13 +99,12 @@ func (w *Worker) process(item *model.FailureQueueItem, now time.Time) {
 		return
 	}
 
-	if err := w.events.UpdateToValidated(event.ID, string(normJSON)); err != nil {
-		w.logger.Printf("update event %d: %v", item.EventID, err)
-		return
-	}
 	if err := w.queue.MarkSucceeded(item.ID); err != nil {
 		w.logger.Printf("mark succeeded %d: %v", item.ID, err)
 		return
+	}
+	if err := w.events.UpdateToValidated(event.ID, string(normJSON)); err != nil {
+		w.logger.Printf("update event %d: %v", item.EventID, err)
 	}
 	w.replays.Create(&model.ReplayHistory{
 		EventID:     event.ID,

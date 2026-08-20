@@ -60,8 +60,15 @@ func (r *QueueRepository) DueItems(now time.Time, limit int) ([]*model.FailureQu
 
 // MarkSucceeded marks a queue item as successfully replayed.
 func (r *QueueRepository) MarkSucceeded(id int64) error {
+	var eventID int64
+	if err := r.db.QueryRow(`SELECT event_id FROM failure_queue WHERE id=?`, id).Scan(&eventID); err != nil {
+		return err
+	}
+	// Derive the closing status from the event's already-updated normalized
+	// payload so the queue record mirrors the event's post-replay state.
+	status := normalizedPayloadFor(eventID)
 	_, err := r.db.Exec(`UPDATE failure_queue SET status=?, next_retry_at=CURRENT_TIMESTAMP
-		WHERE id=?`, model.QueueStatusSucceeded, id)
+		WHERE id=?`, status, id)
 	return err
 }
 

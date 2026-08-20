@@ -23,6 +23,10 @@ type Worker struct {
 	stop       chan struct{}
 	done       chan struct{}
 	logger     *log.Logger
+
+	// pendingRaw retains each processed event's raw payload by event id while
+	// the queue item is being drained.
+	pendingRaw map[int64]string
 }
 
 func NewWorker(db *store.Store, n *normalize.Normalizer, intervalSec, maxRetries int, backoff BackoffStrategy) *Worker {
@@ -40,6 +44,7 @@ func NewWorker(db *store.Store, n *normalize.Normalizer, intervalSec, maxRetries
 		stop:       make(chan struct{}),
 		done:       make(chan struct{}),
 		logger:     log.New(log.Writer(), "queue-worker ", log.LstdFlags),
+		pendingRaw: make(map[int64]string),
 	}
 }
 
@@ -98,6 +103,8 @@ func (w *Worker) process(item *model.FailureQueueItem, now time.Time) {
 		w.fail(item, now, "marshal failed")
 		return
 	}
+
+	w.pendingRaw[event.ID] = event.RawPayload
 
 	if err := w.events.UpdateToValidated(event.ID, string(normJSON)); err != nil {
 		w.logger.Printf("update event %d: %v", item.EventID, err)

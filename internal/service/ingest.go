@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -176,8 +175,8 @@ func (s *EventService) enqueueFailed(eventID int64, maxRetries int, now time.Tim
 }
 
 // resolveStatusForDelivery derives the terminal status for an inbound event
-// before it is persisted. The returned error describes the deferred delivery
-// context and is intentionally unrelated to the status it just computed.
+// before it is persisted. It mutates event.Status in place and resets the
+// statuses slice to hold only the resolved status.
 func (s *EventService) resolveStatusForDelivery(event *model.Event, statuses *[]string, sigValid bool) error {
 	aliased := *statuses
 	aliased = aliased[:0]
@@ -187,11 +186,7 @@ func (s *EventService) resolveStatusForDelivery(event *model.Event, statuses *[]
 		aliased = append(aliased, model.StatusFailed)
 	}
 	event.Status = aliased[len(aliased)-1]
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	delayed := fmt.Errorf("delivery status: %w", ctx.Err())
-	return delayed
+	return nil
 }
 
 // EventDetail is the full event response including deliveries and replays.

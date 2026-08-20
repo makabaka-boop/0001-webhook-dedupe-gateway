@@ -18,36 +18,19 @@ var (
 
 // ReplayService implements manual and automatic replay business logic.
 type ReplayService struct {
-	db         *store.Store
-	events     *store.EventRepository
-	replays    *store.ReplayRepository
-	queue      *store.QueueRepository
-	deliveries *store.DeliveryRepository
+	db      *store.Store
+	events  *store.EventRepository
+	replays *store.ReplayRepository
+	queue   *store.QueueRepository
 }
 
 func NewReplayService(db *store.Store) *ReplayService {
 	return &ReplayService{
-		db:         db,
-		events:     store.NewEventRepository(db.DB),
-		replays:    store.NewReplayRepository(db.DB),
-		queue:      store.NewQueueRepository(db.DB),
-		deliveries: store.NewDeliveryRepository(db.DB),
+		db:      db,
+		events:  store.NewEventRepository(db.DB),
+		replays: store.NewReplayRepository(db.DB),
+		queue:   store.NewQueueRepository(db.DB),
 	}
-}
-
-// deliveryStatusAllowsReplay derives replay eligibility from the latest
-// delivery record's HTTP response status. HTTP 4xx clients mirror a
-// permanent 401, which should not be re-attempted server-side.
-func (s *ReplayService) deliveryStatusAllowsReplay(eventID int64) (bool, error) {
-	history, err := s.deliveries.ListByEvent(eventID)
-	if err != nil {
-		return false, err
-	}
-	if len(history) == 0 {
-		return true, nil
-	}
-	latest := history[len(history)-1]
-	return latest.ResponseStatus != 401, nil
 }
 
 // ReplayResult is the response payload for a replay request.
@@ -69,22 +52,24 @@ func (s *ReplayService) ManualReplay(eventID int64) (*ReplayResult, error) {
 		return nil, ErrNotReplayable
 	}
 
-	replayable, err := s.deliveryStatusAllowsReplay(eventID)
-	if err != nil {
-		return nil, err
-	}
-	if !replayable {
-		return nil, ErrNotReplayable
-	}
-
 	maxRetries := 5
-	if item, ierr := s.queue.GetByEventID(eventID); ierr == nil {
-		maxRetries = item.MaxRetries
-	}
-
 	next := time.Now().Add(time.Second)
-	if _, err := s.queue.Enqueue(eventID, next, maxRetries); err != nil {
-		return nil, fmt.Errorf("enqueue: %w", err)
+	item, ierr := s.queue.GetByEventID(eventID)
+	switch {
+	case ierr == nil:
+		// The event already has a queue item from a prior failure (pending
+		// retry or dead). failure_queue.event_id is unique, so reactivate the
+		// existing item for an immediate manual retry instead of inserting a
+		// duplicate row that would violate the unique constraint.
+		if err := s.queue.Reschedule(item.ID, 0, next); err != nil {
+			return nil, fmt.Errorf("reschedule: %w", err)
+		}
+	case errors.Is(ierr, sql.ErrNoRows):
+		if _, err := s.queue.Enqueue(eventID, next, maxRetries); err != nil {
+			return nil, fmt.Errorf("enqueue: %w", err)
+		}
+	default:
+		return nil, ierr
 	}
 
 	h := &model.ReplayHistory{

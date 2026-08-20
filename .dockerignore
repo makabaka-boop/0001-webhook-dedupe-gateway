@@ -1,0 +1,7 @@
+.git
+*.db
+*.db-wal
+*.db-shm
+bin/
+scripts/smoke_test.sh
+DATA/

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Webhook 网关管理台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Webhook 网关管理台</h1>
+    <nav>
+      <a href="#dashboard" data-view="dashboard">统计看板</a>
+      <a href="#events" data-view="events">事件列表</a>
+      <a href="#sources" data-view="sources">来源管理</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="dashboard" class="view active">
+      <h2>统计看板</h2>
+      <div id="stats" class="stats-grid"></div>
+    </section>
+
+    <section id="events" class="view">
+      <h2>事件列表</h2>
+      <div class="filters">
+        <select id="filter-source"><option value="">全部来源</option></select>
+        <select id="filter-status">
+          <option value="">全部状态</option>
+          <option value="received">received</option>
+          <option value="validated">validated</option>
+          <option value="failed">failed</option>
+        </select>
+        <input type="date" id="filter-from" title="起始日期">
+        <input type="date" id="filter-to" title="结束日期">
+        <button id="btn-refresh">刷新</button>
+      </div>
+      <table id="events-table">
+        <thead><tr><th>ID</th><th>来源</th><th>事件ID</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="pager">
+        <button id="btn-prev">上一页</button>
+        <span id="page-info"></span>
+        <button id="btn-next">下一页</button>
+      </div>
+    </section>
+
+    <section id="detail" class="view">
+      <h2>事件详情</h2>
+      <a href="#events" data-view="events">← 返回列表</a>
+      <div id="event-detail"></div>
+    </section>
+
+    <section id="sources" class="view">
+      <h2>来源管理</h2>
+      <form id="source-form">
+        <input type="text" id="src-name" placeholder="来源名称" required>
+        <input type="text" id="src-secret" placeholder="密钥" required>
+        <input type="number" id="src-tolerance" placeholder="容差秒数" value="300">
+        <button type="submit">新增来源</button>
+      </form>
+      <table id="sources-table">
+        <thead><tr><th>ID</th><th>名称</th><th>算法</th><th>容差</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

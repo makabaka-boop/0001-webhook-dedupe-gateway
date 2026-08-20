@@ -59,12 +59,24 @@ func (r *EventRepository) SetFirstDeliveryID(id, deliveryID int64) error {
 	return err
 }
 
-// UpdateToValidated marks a failed event as validated after successful replay.
-func (r *EventRepository) UpdateToValidated(id int64, normalized string) error {
-	_, err := r.db.Exec(`UPDATE events SET status=?, normalized_payload=?,
+// UpdateToValidated transitions a failed event to validated after a successful
+// replay. The status='failed' guard makes the update conditional: an event that
+// has already been validated (e.g. by a prior queue item) is left untouched.
+// The returned bool reports whether a row was actually transitioned, so callers
+// can distinguish a genuine replay from a no-op instead of treating the silent
+// zero-row update as success.
+func (r *EventRepository) UpdateToValidated(id int64, normalized string) (bool, error) {
+	res, err := r.db.Exec(`UPDATE events SET status=?, normalized_payload=?,
 		signature_valid=1, error_code='', error_message='' WHERE id=? AND status=?`,
 		model.StatusValidated, normalized, id, model.StatusFailed)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // List returns events with optional filtering and pagination.

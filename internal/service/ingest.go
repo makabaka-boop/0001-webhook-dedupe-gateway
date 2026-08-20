@@ -139,10 +139,10 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 		LatencyMS:      latency,
 	}
 	if sigValid {
-		delivery.Status = event.Status
+		delivery.Status = model.DeliveryStatusSuccess
 		delivery.ResponseStatus = 200
 	} else {
-		delivery.Status = event.Status
+		delivery.Status = model.DeliveryStatusFailed
 		delivery.ResponseStatus = 401
 		delivery.ErrorMessage = ErrInvalidSignature.Error()
 	}

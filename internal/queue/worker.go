@@ -99,12 +99,28 @@ func (w *Worker) process(item *model.FailureQueueItem, now time.Time) {
 		return
 	}
 
+	// Transition the event before touching the queue item or writing replay
+	// history. UpdateToValidated is conditional on status='failed': an event
+	// already validated by a prior queue item is a no-op, reported as updated
+	// == false. In that case this item is stale — the event is already in its
+	// terminal state — so it must not be marked succeeded (no replay happened
+	// here) and no success history may be recorded. Marking it dead retires the
+	// stale item so it is not re-drawn on every tick.
+	updated, err := w.events.UpdateToValidated(event.ID, string(normJSON))
+	if err != nil {
+		w.logger.Printf("update event %d: %v", item.EventID, err)
+		return
+	}
+	if !updated {
+		if err := w.queue.MarkDead(item.ID); err != nil {
+			w.logger.Printf("retire stale %d: %v", item.ID, err)
+		}
+		w.logger.Printf("event %d already validated, retired stale queue item %d", event.ID, item.ID)
+		return
+	}
 	if err := w.queue.MarkSucceeded(item.ID); err != nil {
 		w.logger.Printf("mark succeeded %d: %v", item.ID, err)
 		return
-	}
-	if err := w.events.UpdateToValidated(event.ID, string(normJSON)); err != nil {
-		w.logger.Printf("update event %d: %v", item.EventID, err)
 	}
 	w.replays.Create(&model.ReplayHistory{
 		EventID:     event.ID,

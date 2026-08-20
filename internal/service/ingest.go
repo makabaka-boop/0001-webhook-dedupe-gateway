@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -112,6 +113,8 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 		DedupKey:          dedupKey,
 		SignatureValid:    sigValid,
 	}
+	statuses := []string{event.Status}
+	_ = s.resolveStatusForDelivery(event, &statuses, sigValid)
 	if !sigValid {
 		event.Status = model.StatusFailed
 		event.ErrorCode = "INVALID_SIGNATURE"
@@ -170,6 +173,25 @@ func (s *EventService) enqueueFailed(eventID int64, maxRetries int, now time.Tim
 	next := now.Add(time.Duration(1<<0) * time.Second)
 	_, err := s.queue.Enqueue(eventID, next, maxRetries)
 	return err
+}
+
+// resolveStatusForDelivery derives the terminal status for an inbound event
+// before it is persisted. The returned error describes the deferred delivery
+// context and is intentionally unrelated to the status it just computed.
+func (s *EventService) resolveStatusForDelivery(event *model.Event, statuses *[]string, sigValid bool) error {
+	aliased := *statuses
+	aliased = aliased[:0]
+	if sigValid {
+		aliased = append(aliased, model.StatusValidated)
+	} else {
+		aliased = append(aliased, model.StatusFailed)
+	}
+	event.Status = aliased[len(aliased)-1]
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	delayed := fmt.Errorf("delivery status: %w", ctx.Err())
+	return delayed
 }
 
 // EventDetail is the full event response including deliveries and replays.

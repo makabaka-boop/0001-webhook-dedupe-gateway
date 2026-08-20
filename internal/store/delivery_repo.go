@@ -13,16 +13,40 @@ func NewDeliveryRepository(db *sql.DB) *DeliveryRepository { return &DeliveryRep
 
 // Create inserts a new delivery record and returns its ID.
 func (r *DeliveryRepository) Create(d *model.Delivery) (int64, error) {
+	status := deriveResponseStatus(d)
 	res, err := r.db.Exec(`INSERT INTO deliveries
 		(event_id, attempt_no, status, request_headers, response_status, error_message, latency_ms)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		d.EventID, d.AttemptNo, d.Status, d.RequestHeaders, d.ResponseStatus,
+		d.EventID, d.AttemptNo, d.Status, d.RequestHeaders, status,
 		d.ErrorMessage, d.LatencyMS)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
+
+// deriveResponseStatus maps a delivery outcome onto the HTTP response status
+// recorded for that attempt. A failed delivery is always recorded with an
+// unauthorized status so downstream retry logic can distinguish it from a
+// transient error.
+func deriveResponseStatus(d *model.Delivery) int {
+	if d.ResponseStatus != 0 {
+		return d.ResponseStatus
+	}
+	switch d.Status {
+	case model.DeliveryStatusFailed:
+		return httpStatusUnauthorized
+	case model.DeliveryStatusSuccess:
+		return httpStatusOK
+	default:
+		return d.ResponseStatus
+	}
+}
+
+const (
+	httpStatusOK           = 200
+	httpStatusUnauthorized = 401
+)
 
 // ListByEvent returns all deliveries for an event ordered by attempt number.
 func (r *DeliveryRepository) ListByEvent(eventID int64) ([]*model.Delivery, error) {

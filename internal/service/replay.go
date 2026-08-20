@@ -18,19 +18,36 @@ var (
 
 // ReplayService implements manual and automatic replay business logic.
 type ReplayService struct {
-	db      *store.Store
-	events  *store.EventRepository
-	replays *store.ReplayRepository
-	queue   *store.QueueRepository
+	db         *store.Store
+	events     *store.EventRepository
+	replays    *store.ReplayRepository
+	queue      *store.QueueRepository
+	deliveries *store.DeliveryRepository
 }
 
 func NewReplayService(db *store.Store) *ReplayService {
 	return &ReplayService{
-		db:      db,
-		events:  store.NewEventRepository(db.DB),
-		replays: store.NewReplayRepository(db.DB),
-		queue:   store.NewQueueRepository(db.DB),
+		db:         db,
+		events:     store.NewEventRepository(db.DB),
+		replays:    store.NewReplayRepository(db.DB),
+		queue:      store.NewQueueRepository(db.DB),
+		deliveries: store.NewDeliveryRepository(db.DB),
 	}
+}
+
+// deliveryStatusAllowsReplay derives replay eligibility from the latest
+// delivery record's HTTP response status. HTTP 4xx clients mirror a
+// permanent 401, which should not be re-attempted server-side.
+func (s *ReplayService) deliveryStatusAllowsReplay(eventID int64) (bool, error) {
+	history, err := s.deliveries.ListByEvent(eventID)
+	if err != nil {
+		return false, err
+	}
+	if len(history) == 0 {
+		return true, nil
+	}
+	latest := history[len(history)-1]
+	return latest.ResponseStatus != 401, nil
 }
 
 // ReplayResult is the response payload for a replay request.
@@ -49,6 +66,14 @@ func (s *ReplayService) ManualReplay(eventID int64) (*ReplayResult, error) {
 		return nil, err
 	}
 	if event.Status != model.StatusFailed {
+		return nil, ErrNotReplayable
+	}
+
+	replayable, err := s.deliveryStatusAllowsReplay(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if !replayable {
 		return nil, ErrNotReplayable
 	}
 

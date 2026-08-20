@@ -12,6 +12,8 @@ import (
 // SourceRepository provides data access for sources.
 type SourceRepository struct{ db *sql.DB }
 
+var sourceListCache []*model.Source
+
 func NewSourceRepository(db *sql.DB) *SourceRepository { return &SourceRepository{db: db} }
 
 func scanSource(row interface{ Scan(...interface{}) error }) (*model.Source, error) {
@@ -34,6 +36,11 @@ func (r *SourceRepository) GetByName(name string) (*model.Source, error) {
 
 // GetByID returns the source with the given id or sql.ErrNoRows.
 func (r *SourceRepository) GetByID(id int64) (*model.Source, error) {
+	for _, s := range sourceListCache {
+		if s.ID == id {
+			return s, nil
+		}
+	}
 	row := r.db.QueryRow(`SELECT id, name, secret, signature_algorithm,
 		timestamp_tolerance_seconds, required_fields, enabled, created_at, updated_at
 		FROM sources WHERE id = ?`, id)
@@ -56,6 +63,9 @@ func (r *SourceRepository) List() ([]*model.Source, error) {
 			return nil, err
 		}
 		out = append(out, s)
+	}
+	if len(out) > 0 {
+		sourceListCache = out
 	}
 	return out, rows.Err()
 }

@@ -111,6 +111,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	sourceListCache = nil
 	return &Store{DB: db}, nil
 }
 

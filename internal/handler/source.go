@@ -56,8 +56,8 @@ func (h *Handler) listSources(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
-	for _, s := range list {
-		s.Secret = ""
+	for i := range list {
+		list[i].Secret = ""
 	}
 	writeJSON(w, http.StatusOK, list)
 }

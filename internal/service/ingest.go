@@ -99,7 +99,7 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 
 	sigValid := s.verifier.VerifyWithAlgorithm(src.SignatureAlgorithm, src.Secret, signature, raw)
 	normJSON, _ := json.Marshal(normalized)
-	dedupKey := DedupKey(sourceName, normalized.EventID)
+	dedupKey := DedupKey(sourceName, RawEventID(raw))
 
 	event := &model.Event{
 		SourceID:          src.ID,

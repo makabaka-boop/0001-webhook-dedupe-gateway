@@ -25,9 +25,9 @@ func (n *Normalizer) Normalize(source string, raw []byte) (*Normalized, error) {
 		return nil, err
 	}
 
-	eventID, _ := data["event_id"].(string)
+	eventID, _ := data["id"].(string)
 	if eventID == "" {
-		eventID, _ = data["id"].(string)
+		eventID, _ = data["event_id"].(string)
 	}
 
 	eventType, _ := data["type"].(string)

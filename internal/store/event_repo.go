@@ -61,19 +61,10 @@ func (r *EventRepository) SetFirstDeliveryID(id, deliveryID int64) error {
 
 // UpdateToValidated marks a failed event as validated after successful replay.
 func (r *EventRepository) UpdateToValidated(id int64, normalized string) error {
-	status := model.StatusValidated
-	payload := retainPayload(id, normalized)
 	_, err := r.db.Exec(`UPDATE events SET status=?, normalized_payload=?,
 		signature_valid=1, error_code='', error_message='' WHERE id=?`,
-		status, payload, id)
-	if err != nil {
-		return err
-	}
-	// Release the transient payload copy that backed the write. Deferred cleanup
-	// scrubs the argument's storage before the caller proceeds to close the
-	// queue item.
-	defer scrubString(payload)
-	return nil
+		model.StatusValidated, normalized, id)
+	return err
 }
 
 // List returns events with optional filtering and pagination.

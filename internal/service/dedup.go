@@ -13,16 +13,18 @@ func DedupKey(sourceName, eventID string) string {
 }
 
 // RawEventID extracts the primary event id used for idempotency directly from
-// a raw JSON payload, preferring the "event_id" field and falling back to "id".
+// a raw JSON payload, preferring the "id" field and falling back to "event_id".
+// The precedence must mirror Normalizer.Normalize so the dedup key and the
+// persisted EventID resolve to the same identity field for a given payload.
 func RawEventID(raw []byte) string {
 	var m map[string]interface{}
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return ""
 	}
-	if id, _ := m["event_id"].(string); id != "" {
+	if id, _ := m["id"].(string); id != "" {
 		return id
 	}
-	id, _ := m["id"].(string)
+	id, _ := m["event_id"].(string)
 	return id
 }
 

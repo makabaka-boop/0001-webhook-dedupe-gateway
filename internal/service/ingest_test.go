@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"webhook-gateway/internal/model"
 	"webhook-gateway/internal/normalize"
 	"webhook-gateway/internal/store"
 	"webhook-gateway/internal/verify"
@@ -83,6 +84,55 @@ func TestIngestInvalidSignature(t *testing.T) {
 	}
 	if res.Status != "failed" {
 		t.Fatalf("expected failed, got %s", res.Status)
+	}
+}
+
+func TestIngestDeliveryStatusUsesSuccessFailed(t *testing.T) {
+	s := newTestService(t)
+
+	// Valid signature: delivery must record "success", never the event
+	// lifecycle status "validated".
+	rawValid := []byte(`{"event_id":"evt-del-ok","type":"payment"}`)
+	sig, ts := signedHeaders("test-secret", rawValid)
+	res, err := s.Ingest("payments", sig, ts, rawValid, "{}", time.Now())
+	if err != nil {
+		t.Fatalf("ingest valid: %v", err)
+	}
+	ev, err := s.events.GetByDedupKey(res.DedupKey)
+	if err != nil {
+		t.Fatalf("get valid event: %v", err)
+	}
+	detail, err := s.GetDetail(ev.ID)
+	if err != nil {
+		t.Fatalf("get valid detail: %v", err)
+	}
+	if len(detail.Deliveries) == 0 {
+		t.Fatal("expected at least one delivery")
+	}
+	if got := detail.Deliveries[0].Status; got != model.DeliveryStatusSuccess {
+		t.Fatalf("valid delivery status = %q, want %q", got, model.DeliveryStatusSuccess)
+	}
+
+	// Invalid signature: delivery must record "failed".
+	rawBad := []byte(`{"event_id":"evt-del-bad","type":"payment"}`)
+	_, tsBad := signedHeaders("test-secret", rawBad)
+	resBad, err := s.Ingest("payments", "deadbeef", tsBad, rawBad, "{}", time.Now())
+	if err != nil {
+		t.Fatalf("ingest invalid: %v", err)
+	}
+	evBad, err := s.events.GetByDedupKey(resBad.DedupKey)
+	if err != nil {
+		t.Fatalf("get invalid event: %v", err)
+	}
+	detailBad, err := s.GetDetail(evBad.ID)
+	if err != nil {
+		t.Fatalf("get invalid detail: %v", err)
+	}
+	if len(detailBad.Deliveries) == 0 {
+		t.Fatal("expected at least one delivery")
+	}
+	if got := detailBad.Deliveries[0].Status; got != model.DeliveryStatusFailed {
+		t.Fatalf("invalid delivery status = %q, want %q", got, model.DeliveryStatusFailed)
 	}
 }
 

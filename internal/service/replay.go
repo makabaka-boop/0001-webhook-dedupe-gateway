@@ -48,7 +48,7 @@ func (s *ReplayService) ManualReplay(eventID int64) (*ReplayResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if event.Status != model.StatusFailed {
+	if event.Status != model.StatusFailed && event.SignatureValid {
 		return nil, ErrNotReplayable
 	}
 

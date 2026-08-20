@@ -99,7 +99,7 @@ func (w *Worker) process(item *model.FailureQueueItem, now time.Time) {
 		return
 	}
 
-	if err := w.events.UpdateToValidated(event.ID, string(normJSON)); err != nil {
+	if err := w.events.UpdateToValidated(event.ID, string(normJSON), event.SignatureValid); err != nil {
 		w.logger.Printf("update event %d: %v", item.EventID, err)
 		return
 	}

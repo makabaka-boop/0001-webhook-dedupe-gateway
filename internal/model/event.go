@@ -24,3 +24,18 @@ type Event struct {
 	ErrorCode         string    `json:"error_code"`
 	ErrorMessage      string    `json:"error_message"`
 }
+
+// EventPayload owns the serialized payload values stored with an event.
+type EventPayload struct {
+	RawPayload        string
+	NormalizedPayload string
+}
+
+// NewEventPayload materializes raw and normalized bytes after normalization
+// has completed.
+func NewEventPayload(raw, normalized []byte) EventPayload {
+	return EventPayload{
+		RawPayload:        string(raw),
+		NormalizedPayload: string(normalized),
+	}
+}

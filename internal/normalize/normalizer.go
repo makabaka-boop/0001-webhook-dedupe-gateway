@@ -20,9 +20,20 @@ type Normalized struct {
 
 // Normalize parses raw JSON, extracts the event_id and common metadata fields.
 func (n *Normalizer) Normalize(source string, raw []byte) (*Normalized, error) {
+	normalized, _, err := n.NormalizeInto(source, raw, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return normalized, nil
+}
+
+// NormalizeInto parses raw JSON and appends its canonical representation to
+// dst. The returned byte slice includes any existing prefix in dst.
+func (n *Normalizer) NormalizeInto(source string, raw, dst []byte) (*Normalized, []byte, error) {
 	var data map[string]interface{}
 	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, err
+		return nil, dst, err
 	}
 
 	eventID, _ := data["event_id"].(string)
@@ -43,14 +54,22 @@ func (n *Normalizer) Normalize(source string, raw []byte) (*Normalized, error) {
 		ts = int64(f)
 	}
 
-	return &Normalized{
+	normalized := &Normalized{
 		Version:   "1.0",
 		Source:    source,
 		EventID:   eventID,
 		Type:      eventType,
 		Timestamp: ts,
 		Data:      data,
-	}, nil
+	}
+
+	encoded, err := json.Marshal(normalized)
+	if err != nil {
+		return nil, dst, err
+	}
+
+	dst = append(dst, encoded...)
+	return normalized, dst, nil
 }
 
 // CheckRequiredFields reports whether all required keys exist in the payload.

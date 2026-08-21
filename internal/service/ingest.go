@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -92,21 +93,23 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 		return nil, ErrTimestampRange
 	}
 
-	normalized, err := s.normalizer.Normalize(sourceName, raw)
+	sigValid := s.verifier.VerifyWithAlgorithm(src.SignatureAlgorithm, src.Secret, signature, raw)
+
+	working := bytes.Clone(raw)
+	normalized, normJSON, err := s.normalizer.NormalizeInto(sourceName, working, working[:0])
 	if err != nil {
 		return nil, ErrInvalidJSON
 	}
 
-	sigValid := s.verifier.VerifyWithAlgorithm(src.SignatureAlgorithm, src.Secret, signature, raw)
-	normJSON, _ := json.Marshal(normalized)
 	dedupKey := DedupKey(sourceName, normalized.EventID)
+	payload := model.NewEventPayload(working, normJSON)
 
 	event := &model.Event{
 		SourceID:          src.ID,
 		SourceName:        sourceName,
 		EventID:           normalized.EventID,
-		RawPayload:        string(raw),
-		NormalizedPayload: string(normJSON),
+		RawPayload:        payload.RawPayload,
+		NormalizedPayload: payload.NormalizedPayload,
 		Status:            model.StatusValidated,
 		ReceivedAt:        now,
 		DedupKey:          dedupKey,

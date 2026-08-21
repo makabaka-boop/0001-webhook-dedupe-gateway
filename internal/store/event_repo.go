@@ -12,11 +12,11 @@ type EventRepository struct{ db *sql.DB }
 
 func NewEventRepository(db *sql.DB) *EventRepository { return &EventRepository{db: db} }
 
-func scanEvent(row interface{ Scan(...interface{}) error }) (*model.Event, error) {
+func scanEvent(row interface{ Scan(...interface{}) error }, errCode, errMsg *string) (*model.Event, error) {
 	var e model.Event
 	err := row.Scan(&e.ID, &e.SourceID, &e.SourceName, &e.EventID, &e.RawPayload,
 		&e.NormalizedPayload, &e.Status, &e.ReceivedAt, &e.FirstDeliveryID,
-		&e.DedupKey, &e.SignatureValid, &e.ErrorCode, &e.ErrorMessage)
+		&e.DedupKey, &e.SignatureValid, errCode, errMsg)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +28,14 @@ func (r *EventRepository) GetByID(id int64) (*model.Event, error) {
 	row := r.db.QueryRow(`SELECT id, source_id, source_name, event_id, raw_payload,
 		normalized_payload, status, received_at, first_delivery_id, dedup_key,
 		signature_valid, error_code, error_message FROM events WHERE id = ?`, id)
-	return scanEvent(row)
+	var errCode, errMsg string
+	e, err := scanEvent(row, &errCode, &errMsg)
+	if err != nil {
+		return nil, err
+	}
+	e.ErrorCode = errCode
+	e.ErrorMessage = errMsg
+	return e, nil
 }
 
 // GetByDedupKey returns an event by its unique (source_name, event_id) key.
@@ -36,7 +43,14 @@ func (r *EventRepository) GetByDedupKey(key string) (*model.Event, error) {
 	row := r.db.QueryRow(`SELECT id, source_id, source_name, event_id, raw_payload,
 		normalized_payload, status, received_at, first_delivery_id, dedup_key,
 		signature_valid, error_code, error_message FROM events WHERE dedup_key = ?`, key)
-	return scanEvent(row)
+	var errCode, errMsg string
+	e, err := scanEvent(row, &errCode, &errMsg)
+	if err != nil {
+		return nil, err
+	}
+	e.ErrorCode = errCode
+	e.ErrorMessage = errMsg
+	return e, nil
 }
 
 // Create inserts a new event and returns its assigned ID.
@@ -98,14 +112,22 @@ func (r *EventRepository) List(source, status, from, to string, limit, offset in
 	}
 	defer rows.Close()
 	var out []*model.Event
+	var errCode, errMsg string
 	for rows.Next() {
-		e, err := scanEvent(rows)
+		e, err := scanEvent(rows, &errCode, &errMsg)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, e := range out {
+		e.ErrorCode = errCode
+		e.ErrorMessage = errMsg
+	}
+	return out, nil
 }
 
 // Count returns the number of events matching the filters.

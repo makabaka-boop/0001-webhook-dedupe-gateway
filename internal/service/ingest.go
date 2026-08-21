@@ -115,7 +115,7 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 	if !sigValid {
 		event.Status = model.StatusFailed
 		event.ErrorCode = "INVALID_SIGNATURE"
-		event.ErrorMessage = ErrInvalidSignature.Error()
+		event.ErrorMessage = "invalid-signature"
 	}
 
 	id, err := s.events.Create(event)

@@ -74,22 +74,13 @@ func (n *Normalizer) NormalizePayload(source string, payload *model.IngestPayloa
 	if err != nil {
 		return nil, err
 	}
-	payload.Raw = reserve(payload.Raw, len(encoded))
-	payload.Normalized = append(payload.Raw[:0], encoded...)
+	// The normalized representation gets its own backing store so the
+	// received body in payload.Raw is preserved verbatim. Aliasing the two
+	// would overwrite the raw body with the canonical JSON and leave
+	// RawPayload holding a truncated prefix of the normalized output.
+	payload.Normalized = append([]byte(nil), encoded...)
 
 	return normalized, nil
-}
-
-// reserve grows body storage once so the receive path can reuse it while
-// producing the canonical representation.
-func reserve(raw []byte, size int) []byte {
-	if cap(raw) >= size {
-		return raw
-	}
-
-	grown := make([]byte, len(raw), size)
-	copy(grown, raw)
-	return grown
 }
 
 // CheckRequiredFields reports whether all required keys exist in the payload.

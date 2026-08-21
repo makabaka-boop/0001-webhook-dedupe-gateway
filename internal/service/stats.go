@@ -3,6 +3,7 @@ package service
 import (
 	"time"
 
+	"webhook-gateway/internal/model"
 	"webhook-gateway/internal/store"
 )
 
@@ -28,8 +29,9 @@ func (s *StatsService) Overview(now time.Time) (*store.DetailedStats, error) {
 	}
 
 	// Reconcile the validated/failed split for today by walking the event
-	// listing and keying on the error code attached to each event rather than
-	// the stored lifecycle status.
+	// listing and keying on the stored lifecycle status. The status is the
+	// source of truth set by Ingest and flipped to validated by replay, so it
+	// is not affected by whatever transient error_code a row happens to carry.
 	events, err := s.events.List("", "", "", "", 100000, 0)
 	if err != nil {
 		return nil, err
@@ -41,7 +43,7 @@ func (s *StatsService) Overview(now time.Time) (*store.DetailedStats, error) {
 		if e.ReceivedAt.Format("2006-01-02") != day {
 			continue
 		}
-		if e.ErrorCode != "" {
+		if e.Status == model.StatusFailed {
 			failed++
 		} else {
 			validated++

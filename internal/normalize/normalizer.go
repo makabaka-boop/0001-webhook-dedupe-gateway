@@ -1,7 +1,6 @@
 package normalize
 
 import (
-	"bytes"
 	"encoding/json"
 
 	"webhook-gateway/internal/model"
@@ -25,18 +24,17 @@ func (n *Normalizer) Normalize(source string, raw []byte) (*Normalized, error) {
 	return normalizedWebhook(source, raw, data), nil
 }
 
-// NormalizeWebhook compacts and parses a request for the ingest pipeline.
+// NormalizeWebhook parses a request for the ingest pipeline. The original raw
+// bytes are preserved verbatim in the result: signature verification and the
+// persisted raw_payload must operate on exactly the bytes the client sent, so
+// no compaction or rewriting is performed. json.Unmarshal tolerates the
+// insignificant whitespace the client may include.
 func (n *Normalizer) NormalizeWebhook(input *model.WebhookInput) (*model.NormalizedWebhook, error) {
-	compact := bytes.NewBuffer(input.Raw[:0])
-	if err := json.Compact(compact, input.Raw); err != nil {
-		return nil, err
-	}
-
 	var data map[string]interface{}
-	if err := json.Unmarshal(compact.Bytes(), &data); err != nil {
+	if err := json.Unmarshal(input.Raw, &data); err != nil {
 		return nil, err
 	}
-	return normalizedWebhook(input.SourceName, compact.Bytes(), data), nil
+	return normalizedWebhook(input.SourceName, input.Raw, data), nil
 }
 
 func normalizedWebhook(source string, raw []byte, data map[string]interface{}) *model.NormalizedWebhook {

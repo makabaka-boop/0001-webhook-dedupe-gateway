@@ -8,6 +8,27 @@ const (
 	StatusFailed    = "failed"
 )
 
+// WebhookInput carries an inbound request through the ingest pipeline.
+type WebhookInput struct {
+	SourceName string
+	Signature  string
+	Timestamp  string
+	Raw        []byte
+	Headers    string
+	ReceivedAt time.Time
+}
+
+// NormalizedWebhook is the canonical shape produced for an inbound webhook.
+type NormalizedWebhook struct {
+	Raw       []byte                 `json:"-"`
+	Version   string                 `json:"version"`
+	Source    string                 `json:"source"`
+	EventID   string                 `json:"event_id"`
+	Type      string                 `json:"type"`
+	Timestamp int64                  `json:"timestamp"`
+	Data      map[string]interface{} `json:"data"`
+}
+
 // Event is a normalized inbound webhook payload.
 type Event struct {
 	ID                int64     `json:"id"`

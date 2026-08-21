@@ -60,7 +60,23 @@ type IngestResult struct {
 // Ingest processes an inbound webhook: validates signature, timestamp and
 // required fields, normalizes the payload and idempotently persists the event.
 func (s *EventService) Ingest(sourceName string, signature, timestamp string, raw []byte, headers string, now time.Time) (*IngestResult, error) {
-	src, err := s.sources.GetByName(sourceName)
+	return s.IngestWebhook(&model.WebhookInput{
+		SourceName: sourceName,
+		Signature:  signature,
+		Timestamp:  timestamp,
+		Raw:        raw,
+		Headers:    headers,
+		ReceivedAt: now,
+	})
+}
+
+// IngestWebhook processes an input assembled by the HTTP ingest layer.
+func (s *EventService) IngestWebhook(input *model.WebhookInput) (*IngestResult, error) {
+	return s.ingestWebhook(input)
+}
+
+func (s *EventService) ingestWebhook(input *model.WebhookInput) (*IngestResult, error) {
+	src, err := s.sources.GetByName(input.SourceName)
 	if err == sql.ErrNoRows {
 		return nil, ErrSourceNotFound
 	}
@@ -71,8 +87,8 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 		return nil, ErrSourceDisabled
 	}
 
-	var data map[string]interface{}
-	if err := json.Unmarshal(raw, &data); err != nil {
+	normalized, err := s.normalizer.NormalizeWebhook(input)
+	if err != nil {
 		return nil, ErrInvalidJSON
 	}
 
@@ -80,11 +96,11 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 	if err != nil {
 		return nil, err
 	}
-	if missing := s.normalizer.CheckRequiredFields(data, required); len(missing) > 0 {
+	if missing := s.normalizer.CheckRequiredFields(normalized.Data, required); len(missing) > 0 {
 		return nil, fmt.Errorf("%w: %v", ErrMissingField, missing)
 	}
 
-	valid, err := s.verifier.VerifyTimestamp(timestamp, src.TimestampToleranceSeconds, now)
+	valid, err := s.verifier.VerifyTimestamp(input.Timestamp, src.TimestampToleranceSeconds, input.ReceivedAt)
 	if err != nil {
 		return nil, ErrInvalidTimestamp
 	}
@@ -92,23 +108,18 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 		return nil, ErrTimestampRange
 	}
 
-	normalized, err := s.normalizer.Normalize(sourceName, raw)
-	if err != nil {
-		return nil, ErrInvalidJSON
-	}
-
-	sigValid := s.verifier.VerifyWithAlgorithm(src.SignatureAlgorithm, src.Secret, signature, raw)
+	sigValid := s.verifier.VerifyWithAlgorithm(src.SignatureAlgorithm, src.Secret, input.Signature, normalized.Raw)
 	normJSON, _ := json.Marshal(normalized)
-	dedupKey := DedupKey(sourceName, normalized.EventID)
+	dedupKey := DedupKey(input.SourceName, normalized.EventID)
 
 	event := &model.Event{
 		SourceID:          src.ID,
-		SourceName:        sourceName,
+		SourceName:        input.SourceName,
 		EventID:           normalized.EventID,
-		RawPayload:        string(raw),
+		RawPayload:        string(normalized.Raw),
 		NormalizedPayload: string(normJSON),
 		Status:            model.StatusValidated,
-		ReceivedAt:        now,
+		ReceivedAt:        input.ReceivedAt,
 		DedupKey:          dedupKey,
 		SignatureValid:    sigValid,
 	}
@@ -131,11 +142,11 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 	}
 	event.ID = id
 
-	latency := time.Since(now).Milliseconds()
+	latency := time.Since(input.ReceivedAt).Milliseconds()
 	delivery := &model.Delivery{
 		EventID:        id,
 		AttemptNo:      1,
-		RequestHeaders: headers,
+		RequestHeaders: input.Headers,
 		LatencyMS:      latency,
 	}
 	if sigValid {
@@ -153,7 +164,7 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 	_ = s.events.SetFirstDeliveryID(id, did)
 
 	if !sigValid {
-		if err := s.enqueueFailed(event.ID, 1, now); err != nil {
+		if err := s.enqueueFailed(event.ID, 1, input.ReceivedAt); err != nil {
 			return nil, err
 		}
 	}

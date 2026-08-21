@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"webhook-gateway/internal/model"
 	"webhook-gateway/internal/service"
 )
 
@@ -34,9 +35,10 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 	signature := r.Header.Get("X-Signature")
 	timestamp := r.Header.Get("X-Timestamp")
 	headers := sanitizeHeaders(r.Header)
+	payload := model.NewIngestPayload(body)
 
 	start := time.Now()
-	result, err := h.events.Ingest(source, signature, timestamp, body, headers, time.Now())
+	result, err := h.events.IngestPayload(source, signature, timestamp, payload, headers, time.Now())
 	h.metrics.ObserveLatency(float64(time.Since(start).Milliseconds()))
 	if err != nil {
 		h.metrics.Errors().Inc(ingestErrorCode(err))

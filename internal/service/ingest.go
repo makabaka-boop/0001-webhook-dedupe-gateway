@@ -57,9 +57,21 @@ type IngestResult struct {
 	ReplayOf int64  `json:"replay_of,omitempty"`
 }
 
-// Ingest processes an inbound webhook: validates signature, timestamp and
-// required fields, normalizes the payload and idempotently persists the event.
+// Ingest is the compatibility entry point for callers that pass a body slice.
+// The caller retains ownership of raw, so the receive pipeline works on a copy.
 func (s *EventService) Ingest(sourceName string, signature, timestamp string, raw []byte, headers string, now time.Time) (*IngestResult, error) {
+	body := append([]byte(nil), raw...)
+	payload := model.NewIngestPayload(body)
+	return s.IngestPayload(sourceName, signature, timestamp, payload, headers, now)
+}
+
+// IngestPayload processes an inbound webhook: validates its source, required
+// fields, timestamp and signature, then normalizes and persists the event.
+func (s *EventService) IngestPayload(sourceName string, signature, timestamp string, payload *model.IngestPayload, headers string, now time.Time) (*IngestResult, error) {
+	if payload == nil {
+		return nil, ErrInvalidJSON
+	}
+
 	src, err := s.sources.GetByName(sourceName)
 	if err == sql.ErrNoRows {
 		return nil, ErrSourceNotFound
@@ -72,7 +84,7 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 	}
 
 	var data map[string]interface{}
-	if err := json.Unmarshal(raw, &data); err != nil {
+	if err := json.Unmarshal(payload.Raw, &data); err != nil {
 		return nil, ErrInvalidJSON
 	}
 
@@ -92,21 +104,26 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 		return nil, ErrTimestampRange
 	}
 
-	normalized, err := s.normalizer.Normalize(sourceName, raw)
+	sigValid := s.verifier.VerifyWithAlgorithm(
+		src.SignatureAlgorithm,
+		src.Secret,
+		signature,
+		payload.Raw,
+	)
+
+	normalized, err := s.normalizer.NormalizePayload(sourceName, payload)
 	if err != nil {
 		return nil, ErrInvalidJSON
 	}
 
-	sigValid := s.verifier.VerifyWithAlgorithm(src.SignatureAlgorithm, src.Secret, signature, raw)
-	normJSON, _ := json.Marshal(normalized)
 	dedupKey := DedupKey(sourceName, normalized.EventID)
 
 	event := &model.Event{
 		SourceID:          src.ID,
 		SourceName:        sourceName,
 		EventID:           normalized.EventID,
-		RawPayload:        string(raw),
-		NormalizedPayload: string(normJSON),
+		RawPayload:        string(payload.Raw),
+		NormalizedPayload: string(payload.Normalized),
 		Status:            model.StatusValidated,
 		ReceivedAt:        now,
 		DedupKey:          dedupKey,

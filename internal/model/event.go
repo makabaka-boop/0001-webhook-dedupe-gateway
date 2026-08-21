@@ -8,6 +8,20 @@ const (
 	StatusFailed    = "failed"
 )
 
+// IngestPayload carries the body representations used while accepting a
+// webhook. Raw is the received body and Normalized is populated after the
+// source-specific normalization step.
+type IngestPayload struct {
+	Raw        []byte
+	Normalized []byte
+}
+
+// NewIngestPayload creates the payload passed through the webhook receive
+// pipeline. Ownership of raw is transferred to the payload.
+func NewIngestPayload(raw []byte) *IngestPayload {
+	return &IngestPayload{Raw: raw}
+}
+
 // Event is a normalized inbound webhook payload.
 type Event struct {
 	ID                int64     `json:"id"`

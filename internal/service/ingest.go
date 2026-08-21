@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -180,17 +181,31 @@ type EventDetail struct {
 }
 
 // GetDetail returns an event plus its deliveries and replay history.
-func (s *EventService) GetDetail(id int64) (*EventDetail, error) {
+func (s *EventService) GetDetail(ctx context.Context, id int64) (*EventDetail, error) {
 	event, err := s.events.GetByID(id)
 	if err != nil {
 		return nil, err
 	}
-	deliveries, err := s.deliveries.ListByEvent(id)
+	deliveryCursor, err := s.deliveries.ListByEvent(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	replays, err := s.replays.ListByEvent(id)
+
+	replays, err := s.replays.ListByEvent(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	defer deliveryCursor.Close()
+
+	var deliveries []*model.Delivery
+	for deliveryCursor.Next() {
+		delivery, scanErr := deliveryCursor.Scan()
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		deliveries = append(deliveries, delivery)
+	}
+	if err := deliveryCursor.Err(); err != nil {
 		return nil, err
 	}
 	return &EventDetail{Event: event, Deliveries: deliveries, Replays: replays}, nil

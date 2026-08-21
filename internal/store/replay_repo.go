@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 
 	"webhook-gateway/internal/model"
@@ -23,8 +24,8 @@ func (r *ReplayRepository) Create(h *model.ReplayHistory) (int64, error) {
 }
 
 // ListByEvent returns all replay history records for an event.
-func (r *ReplayRepository) ListByEvent(eventID int64) ([]*model.ReplayHistory, error) {
-	rows, err := r.db.Query(`SELECT id, event_id, trigger_type, result, error_message, created_at
+func (r *ReplayRepository) ListByEvent(ctx context.Context, eventID int64) ([]*model.ReplayHistory, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, event_id, trigger_type, result, error_message, created_at
 		FROM replay_history WHERE event_id = ? ORDER BY id`, eventID)
 	if err != nil {
 		return nil, err

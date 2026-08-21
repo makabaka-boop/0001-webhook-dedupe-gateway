@@ -186,25 +186,34 @@ func (s *EventService) GetDetail(ctx context.Context, id int64) (*EventDetail, e
 	if err != nil {
 		return nil, err
 	}
+	// The SQLite connection pool allows only a single open connection
+	// (SetMaxOpenConns(1)), and an open cursor holds it until Close. The
+	// delivery cursor must therefore be fully consumed and closed before the
+	// replay cursor is opened; otherwise the replay query blocks waiting for
+	// the connection the delivery cursor still holds, timing out the request
+	// context (or blocking indefinitely with no deadline) and leaving both
+	// deliveries and replay_history unreturned.
 	deliveryCursor, err := s.deliveries.ListByEvent(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	defer deliveryCursor.Close()
+	var deliveries []*model.Delivery
+	for deliveryCursor.Next() {
+		deliveries = append(deliveries, deliveryCursor.Value())
+	}
+	dErr := deliveryCursor.Err()
+	if cerr := deliveryCursor.Close(); dErr == nil {
+		dErr = cerr
+	}
+	if dErr != nil {
+		return nil, dErr
+	}
 
 	replayCursor, err := s.replays.ListByEvent(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	defer replayCursor.Close()
-
-	var deliveries []*model.Delivery
-	for deliveryCursor.Next() {
-		deliveries = append(deliveries, deliveryCursor.Value())
-	}
-	if err := deliveryCursor.Err(); err != nil {
-		return nil, err
-	}
 
 	var replays []*model.ReplayHistory
 	for replayCursor.Next() {

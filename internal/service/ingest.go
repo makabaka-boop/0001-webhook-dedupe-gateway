@@ -186,26 +186,34 @@ func (s *EventService) GetDetail(ctx context.Context, id int64) (*EventDetail, e
 	if err != nil {
 		return nil, err
 	}
-	deliveryCursor, err := s.deliveries.ListByEvent(ctx, id)
+	// The Store exposes a single database connection, so the delivery cursor
+	// must be fully drained and closed before the replay query can acquire
+	// that connection. Scoping the cursor inside an inner function lets the
+	// deferred Close run on every return path, preventing the cursor (and the
+	// connection it holds) from leaking while the replay query waits and
+	// deadlocks until the request deadline.
+	deliveries, err := func() ([]*model.Delivery, error) {
+		deliveryCursor, err := s.deliveries.ListByEvent(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		defer deliveryCursor.Close()
+		var out []*model.Delivery
+		for deliveryCursor.Next() {
+			delivery, scanErr := deliveryCursor.Scan()
+			if scanErr != nil {
+				return nil, scanErr
+			}
+			out = append(out, delivery)
+		}
+		return out, deliveryCursor.Err()
+	}()
 	if err != nil {
 		return nil, err
 	}
 
 	replays, err := s.replays.ListByEvent(ctx, id)
 	if err != nil {
-		return nil, err
-	}
-	defer deliveryCursor.Close()
-
-	var deliveries []*model.Delivery
-	for deliveryCursor.Next() {
-		delivery, scanErr := deliveryCursor.Scan()
-		if scanErr != nil {
-			return nil, scanErr
-		}
-		deliveries = append(deliveries, delivery)
-	}
-	if err := deliveryCursor.Err(); err != nil {
 		return nil, err
 	}
 	return &EventDetail{Event: event, Deliveries: deliveries, Replays: replays}, nil

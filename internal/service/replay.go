@@ -71,6 +71,9 @@ func (s *ReplayService) ManualReplay(eventID int64) (*ReplayResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.replays.FlushPending(); err != nil {
+		return nil, err
+	}
 
 	return &ReplayResult{ReplayID: hid, Status: model.QueueStatusPending}, nil
 }

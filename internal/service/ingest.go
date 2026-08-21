@@ -167,6 +167,13 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 }
 
 func (s *EventService) enqueueFailed(eventID int64, maxRetries int, now time.Time) error {
+	// Before enqueueing a new failure, reconcile any staged auto-replay so
+	// the replay buffer does not linger past a subsequent worker cycle.
+	if s.replays.PendingCount() > 0 {
+		if err := s.replays.FlushPending(); err != nil {
+			return err
+		}
+	}
 	next := now.Add(time.Duration(1<<0) * time.Second)
 	_, err := s.queue.Enqueue(eventID, next, maxRetries)
 	return err

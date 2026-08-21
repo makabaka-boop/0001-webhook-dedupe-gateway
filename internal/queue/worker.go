@@ -23,6 +23,10 @@ type Worker struct {
 	stop       chan struct{}
 	done       chan struct{}
 	logger     *log.Logger
+
+	// replayHistoryBuf holds the most recently staged auto-replay record
+	// until it is flushed at the start of the next run cycle.
+	replayHistoryBuf *model.ReplayHistory
 }
 
 func NewWorker(db *store.Store, n *normalize.Normalizer, intervalSec, maxRetries int, backoff BackoffStrategy) *Worker {
@@ -67,6 +71,9 @@ func (w *Worker) loop() {
 }
 
 func (w *Worker) runOnce() {
+	if err := w.flushReplayHistory(); err != nil {
+		w.logger.Printf("flush replay history: %v", err)
+	}
 	now := time.Now()
 	items, err := w.queue.DueItems(now, 10)
 	if err != nil {
@@ -76,6 +83,14 @@ func (w *Worker) runOnce() {
 	for _, item := range items {
 		w.process(item, now)
 	}
+}
+
+func (w *Worker) flushReplayHistory() error {
+	if err := w.replays.FlushPending(); err != nil {
+		return err
+	}
+	w.replayHistoryBuf = nil
+	return nil
 }
 
 // process re-validates a failed event's stored raw payload. On success the
@@ -107,11 +122,16 @@ func (w *Worker) process(item *model.FailureQueueItem, now time.Time) {
 		w.logger.Printf("mark succeeded %d: %v", item.ID, err)
 		return
 	}
-	w.replays.Create(&model.ReplayHistory{
+	replay := &model.ReplayHistory{
 		EventID:     event.ID,
 		TriggerType: model.TriggerAuto,
 		Result:      model.ReplayResultSuccess,
-	})
+	}
+	if _, err := w.replays.Create(replay); err != nil {
+		w.logger.Printf("record replay history %d: %v", event.ID, err)
+		return
+	}
+	w.replayHistoryBuf = replay
 	w.logger.Printf("event %d auto-replayed successfully", event.ID)
 }
 

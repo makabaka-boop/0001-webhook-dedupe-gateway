@@ -41,7 +41,7 @@ func (h *Handler) getEvent(w http.ResponseWriter, r *http.Request, id int64) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "only GET is supported")
 		return
 	}
-	detail, err := h.events.GetDetail(id)
+	detail, err := h.events.GetDetail(r.Context(), id)
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "not_found", "event not found")
 		return

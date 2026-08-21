@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 
 	"webhook-gateway/internal/model"
@@ -22,22 +23,58 @@ func (r *ReplayRepository) Create(h *model.ReplayHistory) (int64, error) {
 	return res.LastInsertId()
 }
 
-// ListByEvent returns all replay history records for an event.
-func (r *ReplayRepository) ListByEvent(eventID int64) ([]*model.ReplayHistory, error) {
-	rows, err := r.db.Query(`SELECT id, event_id, trigger_type, result, error_message, created_at
+// ReplayCursor iterates replay history records returned by a query.
+type ReplayCursor struct {
+	rows    *sql.Rows
+	current *model.ReplayHistory
+	err     error
+}
+
+// ListByEvent opens a cursor over replay history records for an event.
+func (r *ReplayRepository) ListByEvent(ctx context.Context, eventID int64) (*ReplayCursor, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, event_id, trigger_type, result, error_message, created_at
 		FROM replay_history WHERE event_id = ? ORDER BY id`, eventID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []*model.ReplayHistory
-	for rows.Next() {
-		var h model.ReplayHistory
-		if err := rows.Scan(&h.ID, &h.EventID, &h.TriggerType, &h.Result, &h.ErrorMessage,
-			&h.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, &h)
+	return &ReplayCursor{rows: rows}, nil
+}
+
+// Next advances the cursor and scans the next replay record.
+func (c *ReplayCursor) Next() bool {
+	if c.err != nil || !c.rows.Next() {
+		return false
 	}
-	return out, rows.Err()
+	history := &model.ReplayHistory{}
+	c.err = c.rows.Scan(
+		&history.ID,
+		&history.EventID,
+		&history.TriggerType,
+		&history.Result,
+		&history.ErrorMessage,
+		&history.CreatedAt,
+	)
+	if c.err != nil {
+		return false
+	}
+	c.current = history
+	return true
+}
+
+// Value returns the replay record at the current cursor position.
+func (c *ReplayCursor) Value() *model.ReplayHistory {
+	return c.current
+}
+
+// Err returns the first scan or iteration error.
+func (c *ReplayCursor) Err() error {
+	if c.err != nil {
+		return c.err
+	}
+	return c.rows.Err()
+}
+
+// Close releases resources held by the cursor.
+func (c *ReplayCursor) Close() error {
+	return c.rows.Close()
 }

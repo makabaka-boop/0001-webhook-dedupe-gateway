@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -95,14 +94,16 @@ func (s *EventService) Ingest(sourceName string, signature, timestamp string, ra
 
 	sigValid := s.verifier.VerifyWithAlgorithm(src.SignatureAlgorithm, src.Secret, signature, raw)
 
-	working := bytes.Clone(raw)
-	normalized, normJSON, err := s.normalizer.NormalizeInto(sourceName, working, working[:0])
+	// raw holds the exact bytes covered by the signature; keep them untouched as
+	// the persisted raw_payload. Normalize into an independent destination so the
+	// canonical JSON never overwrites the original request body's backing array.
+	normalized, normJSON, err := s.normalizer.NormalizeInto(sourceName, raw, nil)
 	if err != nil {
 		return nil, ErrInvalidJSON
 	}
 
 	dedupKey := DedupKey(sourceName, normalized.EventID)
-	payload := model.NewEventPayload(working, normJSON)
+	payload := model.NewEventPayload(raw, normJSON)
 
 	event := &model.Event{
 		SourceID:          src.ID,
